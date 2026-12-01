@@ -1,5 +1,7 @@
 # pi
 
+### macOS, Linux and WSL2 are supported. Native Windows is not.
+
 ![Pi output pane](docs/pi.png)
 
 A Claude Code plugin that turns Claude into the lead and Pi into the writer: Claude plans, dispatches, reviews and commits; Pi writes the code in a long-lived RPC session; Pi's live output is rendered in a side pane next to your conversation.
