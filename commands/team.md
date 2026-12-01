@@ -1,188 +1,190 @@
 ---
 description: Pi mode: team or collaboration; plan, delegate, review
-argument-hint: [需求描述]
+argument-hint: [requirement description]
 ---
 
-# Pi 模式（团队 / 协同）
+# Pi mode (team / collaboration)
 
-**消息发错 / 要重发**：如果用户说这条消息发错了、或者要重新发，并把消息给你，不要重新派单；直接调用 `/pi:steer <消息>`，把这条消息发给正在跑的 Pi。
+**Message sent by mistake / needs resending**: if the user says a message was sent by mistake, or wants it resent, and hands you the message, do not dispatch again; call `/pi:steer <message>` directly and send that message to the running Pi.
 
-**所有提问都用 `AskUserQuestion`**，不要用文字问；拿到答案就在同一轮继续。
+**Every question uses `AskUserQuestion`**, never prose; once you have an answer, continue in the same round.
 
-## 模式（先问）
+## Mode (ask first)
 
-如果用户直接说明要让**多个 Pi** 一起完成，不要再问团队还是协同，直接按**多成员**走。
+If the user states outright that **several Pis** should work together, do not ask team or collaboration; go straight to **multiple members**.
 
-否则用 `AskUserQuestion` 问「开启哪个模式？」：协同模式 / 团队模式。
+Otherwise use `AskUserQuestion` to ask "Which mode should be enabled?": collaboration mode / team mode.
 
-- **团队模式**：Claude 定计划、派单、审核；Pi 写全部核心代码，Claude 只做小修补。
-- **协同模式**：两边平级；Claude 定文件分工，两边同时写；Pi 写完汇报；文件冲突由 Claude 提出。
+- **Team mode**: Claude sets the plan, dispatches, and reviews; Pi writes all the core code and Claude only makes small patches.
+- **Collaboration mode**: the two sides are peers; Claude decides the file split, both write at the same time; Pi reports when done; Claude raises file conflicts.
 
-模式只记在本次对话里。两个模式共用一个 `.pi-start-task.txt`，只能开一个。
+The mode is only remembered in this conversation. Both modes share one `.pi-start-task.txt`, so only one can be open.
 
-## 分工（两种模式共用）
+## Division of work (shared by both modes)
 
-- Pi 的子代理自己派，Claude 不指挥。
-- Pi 写代码的时候 Claude 可以派只读子代理做代码审核和文件架构分析。
-- 审核必须自己看 diff 和代码，不能转述结论。
-- 一个工作区只能跑一个 Pi；一个 Pi 只归一个 Claude 对话；多成员用多个工作区/目录。
+- Pi dispatches its own subagents; Claude does not direct them.
+- While Pi writes code, Claude may spawn read-only subagents for code review and file/architecture analysis.
+- Reviews must look at the diff and the code yourself; do not relay conclusions.
+- One workspace runs one Pi; one Pi belongs to one Claude conversation; multiple members use multiple workspaces/directories.
 
-## 0. 工作区
+## 0. Workspace
 
-1. 需求里有路径（`~/...`、`/...`、`./...`）→ 用它。
-2. 当前目录是 git 仓库，且不是 `$HOME` → 用它。
-3. 判断不出 → 用 `AskUserQuestion` 问「在哪个目录做？」：选项给「当前目录（`<cwd>`）」和「取消」，Other 输入绝对路径。
+1. If the requirement contains a path (`~/...`, `/...`, `./...`) → use it.
+2. If the current directory is a git repository and is not `$HOME` → use it.
+3. If you cannot tell → use `AskUserQuestion` to ask "Which directory should this happen in?": options "Current directory (`<cwd>`)" and "Cancel", with Other taking an absolute path.
 
-确定后 `cd <工作区>`，后续命令都在这里执行。禁止把 `$HOME` 当工作区。
+Once decided, `cd <workspace>`; every later command runs there. Never use `$HOME` as the workspace.
 
-## 1. 计划 + 任务书
+## 1. Plan + task brief
 
-调用 `EnterPlanMode`，用户批准前不写代码、不派单。计划必须写清：
+Call `EnterPlanMode`; write no code and dispatch nothing before the user approves. The plan must spell out:
 
-- 工作区（绝对路径）、目标（可验收）。
-- 编号步骤，每步一个能单独验证的产出。
-- 每步改哪些文件/接口；拿不准的点标出来。
-- 风险与验证方式（具体命令或测试）。
+- The workspace (absolute path) and the goal (acceptable/verifiable).
+- Numbered steps, each with one separately verifiable output.
+- Which files/interfaces each step changes; mark anything you are unsure about.
+- Risks and how to verify (concrete commands or tests).
 
-**协同模式额外要求**：计划里必须有「文件分工」——哪些文件归 Pi、哪些文件归 Claude，两边不重叠；拿不准的文件先列出来问用户。
+**Extra requirement for collaboration mode**: the plan must include a "file split" — which files belong to Pi, which belong to Claude, with no overlap; list the uncertain files and ask the user first.
 
-### 多成员（默认不启用）
+### Multiple members (disabled by default)
 
-默认只派一个写手。只有用户明确要求「多成员」时才考虑，且必须先有完整计划书：
+Dispatch a single writer by default. Consider it only when the user explicitly asks for "multiple members", and only after a complete plan exists:
 
-- 目标与非目标；
-- 文件/目录归属表，成员之间不重叠；
-- 每个成员的 worktree 或独立目录、任务书、验收命令；
-- 合并顺序、冲突处理、回滚。
+- Goals and non-goals;
+- A file/directory ownership table with no overlap between members;
+- Each member's worktree or separate directory, task brief, and acceptance commands;
+- Merge order, conflict handling, and rollback.
 
-计划书不全、归属重叠、或用户未批准 → 拒绝多成员，退回一个写手。上限 5 个成员，每个成员一个独立工作区；同一目录仍然只能一个 Pi。
+If the plan is incomplete, ownership overlaps, or the user has not approved → refuse multiple members and fall back to one writer. The cap is 5 members, each with its own workspace; a single directory still runs only one Pi.
 
-无工作区/从零生成（如 10 个不同风格的网页）：允许 2–5 个成员，各建 `pi-team/<n>/` 目录；计划书先写风格矩阵，每个成员只写自己目录，Claude 汇总并查重风格。
+With no workspace / from-scratch generation (for example 10 web pages in different styles): 2–5 members are allowed, each creating its own `pi-team/<n>/` directory; write the style matrix into the plan first, have each member write only inside its own directory, and Claude consolidates and deduplicates the styles.
 
-用户批准后，**立刻**把计划写进工作区的 `.pi-start-task.txt`：
+Once the user approves, **immediately** write the plan into the workspace's `.pi-start-task.txt`:
 
-```
-【角色】我是 Claude，你是本项目的秘书，核心编码全部由你完成，我负责计划与审核。
-【要求】
-1. 按下面的计划实现；子代理由你自己派遣（pi-subagents），不用等 Claude 指令。
-2. 每完成一步，立刻汇报：怎么实现的、改了哪些文件、关键 diff 位置。
-3. 全部完成后输出：改动文件清单、实现思路、如何验证、剩余风险。
-4. 计划里没写的改动不要做；要偏离计划先停下说明原因。
-5. 不能暂存、不能推送：禁止 `git add`、`git push`。
-【计划】
-（用户批准的完整计划，原样贴进来）
-【需求原文】
-（用户原始需求）
-```
-
-协同模式的任务书用这一份（文件名不变，还是 `.pi-start-task.txt`）：
+Write the chosen brief in the user's language; the templates below are in English.
 
 ```
-【角色】我们是协作模式：你和我平级，都写代码。我定文件分工，你只改你那份。
-【要求】
-1. 只改「归你」的文件；「归我」的文件不要动。
-2. 写完立刻汇报：改了哪些文件、关键 diff、怎么验证。
-3. 要动我的文件、或发现冲突，先停下告诉我，不要自己改。
-4. 不能暂存、不能推送：禁止 `git add`、`git push`。
-【文件分工】
-归你（Pi）：...
-归我（Claude）：...
-两边不重叠。
-【计划】
-（用户批准的完整计划）
-【需求原文】
-（用户原始需求）
+[Role] I am Claude, you are this project's secretary; all the core coding is done by you, and I handle planning and review.
+[Requirements]
+1. Implement according to the plan below; dispatch subagents yourself (pi-subagents) without waiting for Claude's instructions.
+2. After finishing each step, report at once: how you implemented it, which files changed, and where the key diffs are.
+3. When everything is done, output: the list of changed files, the implementation approach, how to verify, and the remaining risks.
+4. Do not make changes the plan does not mention; if you must deviate, stop first and explain why.
+5. Do not stage and do not push: `git add` and `git push` are forbidden.
+[Plan]
+(the complete plan the user approved, pasted in verbatim)
+[Original requirement]
+(the user's original requirement)
 ```
 
-## 2. 准备分支
+Collaboration mode uses this brief (same filename, still `.pi-start-task.txt`):
 
-先问用户：
+```
+[Role] We are in collaboration mode: you and I are peers, both writing code. I decide the file split, and you change only your share.
+[Requirements]
+1. Change only the files that are "yours"; do not touch the files that are "mine".
+2. Report as soon as you finish: which files you changed, the key diffs, and how to verify.
+3. Before touching my files, or if you find a conflict, stop and tell me; do not change them yourself.
+4. Do not stage and do not push: `git add` and `git push` are forbidden.
+[File split]
+Yours (Pi): ...
+Mine (Claude): ...
+No overlap between the two.
+[Plan]
+(the complete plan the user approved)
+[Original requirement]
+(the user's original requirement)
+```
 
-- **不是 git 仓库** → `AskUserQuestion` 问「这个目录不是 git 仓库，要创建吗？」：选项「创建（pi/team）」/「不创建，直接改」。
-  - 创建 → `git init -b pi/team`，把当前目录（排除 `.pi-*`）提交为 `baseline: before pi task`；提交失败就停。
-  - 不创建 → 不走 git；后面所有 git 步骤跳过，直接改文件。
-- **已经是 git 仓库** → `AskUserQuestion` 问「要新建/切换到 pi/team 分支吗？」：选项「新建/切换 pi/team」/「不建，就在当前分支改」。
-  - 同意 → 切到 `pi/team`，没有就新建；切不过去就贴错误停。有未提交改动 → 提交为 `wip: before pi task`（排除 `.pi-*`），提交失败就停。
-  - 不同意 → 留在当前分支，不提交，直接改。
+## 2. Prepare the branch
 
-提交只在本地，绝不 push；用户同意建仓库/分支时按第 6 节本地提交，否则不提交。
+Ask the user first:
 
-## 3. 派单 + 绑定
+- **Not a git repository** → `AskUserQuestion` asks "This directory is not a git repository; create one?": options "Create (pi/team)" / "Do not create, just edit".
+  - Create → `git init -b pi/team`, commit the current directory (excluding `.pi-*`) as `baseline: before pi task`; stop if the commit fails.
+  - Do not create → skip git; skip every later git step and edit the files directly.
+- **Already a git repository** → `AskUserQuestion` asks "Create/switch to the pi/team branch?": options "Create/switch to pi/team" / "Do not create, edit on the current branch".
+  - Yes → switch to `pi/team`, creating it if needed; if the switch fails, paste the error and stop. Uncommitted changes → commit as `wip: before pi task` (excluding `.pi-*`), and stop if the commit fails.
+  - No → stay on the current branch, do not commit, and edit directly.
 
-先看这个对话有没有绑定记录：
+Commits stay local and are never pushed; when the user agreed to create a repository/branch, commit locally per section 6, otherwise do not commit.
+
+## 3. Dispatch + bind
+
+First check whether this conversation already has a binding record:
 
 ```bash
 jq -e --arg sid "$CLAUDE_CODE_SESSION_ID" 'has($sid)' "${CLAUDE_PLUGIN_ROOT}/pi-bindings.json" >/dev/null 2>&1 && echo "ALREADY_BOUND"
 ```
 
-- 有 `ALREADY_BOUND` → 用 `AskUserQuestion` 问「这个对话已经有绑定了，怎么处理？」：选项「当前目录有绑定就继续用」/「直接新建」。
-  - 继续用 → 当前工作区有同目录绑定才传 `bind`；没有就传 `new`。
-  - 新建 → 传 `new`。
-- 没有输出 → 直接继续下面的问题。
+- On `ALREADY_BOUND` → use `AskUserQuestion` to ask "This conversation already has a binding; how should it be handled?": options "Keep using the binding for the current directory" / "Create a new one".
+  - Keep using → pass `bind` only when the current workspace has a binding for the same directory; otherwise pass `new`.
+  - Create a new one → pass `new`.
+- No output → go straight on to the question below.
 
-用 `AskUserQuestion` 问「这次是新建 Pi 会话，还是绑定已有会话？」：
+Use `AskUserQuestion` to ask "Should this be a new Pi session, or a binding to an existing one?":
 
-- **新建** → 第二个参数传 `new`，直接启动一个新的 Pi 会话。
-- **绑定已有** → 调用 `/pi:connect` 命令（不要在这里重写列会话/绑定逻辑）；看到 `BOUND` 后回来，第二个参数传 `bind`。
+- **New** → pass `new` as the second argument and start a brand-new Pi session.
+- **Bind existing** → call the `/pi:connect` command (do not rewrite the session listing/binding logic here); once you see `BOUND`, come back and pass `bind` as the second argument.
 
-陌生仓库先用 `AskUserQuestion` 确认「允许加载本地扩展吗？」（继续 / 取消），取消就停。
+On an unfamiliar repository, first confirm with `AskUserQuestion` "Allow loading local extensions?" (continue / cancel); cancel means stop.
 
-运行这条命令：新建会话时由 Pi 生成 ID，broker 用 `get_state` 拿到会话文件；用旧会话时直接拿绑定里的 ID 恢复。broker 以 `pi --mode rpc` 常驻，拿到会话文件后写绑定并输出 `BOUND=`。**看到 `BOUND=` 才算成功**；`BAD_TASK_MODE` / `NOT_BOUND` / `NO_SESSION` / `ALREADY_RUNNING` 就贴出来并停。
+Run this command: for a new session Pi generates the ID and the broker gets the session file through `get_state`; for an existing session it resumes from the ID in the binding. The broker stays resident as `pi --mode rpc`, writes the binding once it has the session file, and prints `BOUND=`. **It only counts as success on `BOUND=`**; on `BAD_TASK_MODE` / `NOT_BOUND` / `NO_SESSION` / `ALREADY_RUNNING` paste the output and stop.
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/pi-dispatch.sh" "<工作区>" "<new|bind>" "start"
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/pi-dispatch.sh" "<workspace>" "<new|bind>" "start"
 ```
 
-## 4. 等 Pi 结束
+## 4. Wait for Pi to finish
 
-Pi 跑着的时候要纠偏用 `/pi:steer <指令>`，要停用 `/pi:abort`；不要重复派单。
+While Pi runs, use `/pi:steer <instruction>` to steer and `/pi:abort` to stop; do not dispatch again.
 
-用 Bash 的 `run_in_background` 跑这一条，收到退出通知再进第 5 步：
+Run this one with Bash `run_in_background`, and only move to step 5 after the exit notification arrives:
 
 ```bash
 while [ ! -f .pi-done ] && kill -0 "$(cat .pi-pid 2>/dev/null)" 2>/dev/null; do sleep 2; done; echo PI_DONE
 ```
 
-多成员：对每个成员目录各跑一遍，不要只在主工作区等：
+Multiple members: run it once per member directory, not only in the main workspace:
 
 ```bash
 for d in pi-team/*/; do (cd "$d" && while [ ! -f .pi-done ] && kill -0 "$(cat .pi-pid 2>/dev/null)" 2>/dev/null; do sleep 2; done); done; echo PI_DONE
 ```
 
-协同模式：派单后你先写自己负责的文件；Pi 在后台跑，收到 `PI_DONE` 再复核 Pi 的文件和冲突。
+Collaboration mode: after dispatching, write the files that are yours first; Pi runs in the background, and you review Pi's files and the conflicts after `PI_DONE`.
 
-## 5. 审核
+## 5. Review
 
-1. 读工作区的 `.pi-events.jsonl`：`message_end` 里 assistant 的 text = 汇报；`tool_execution_end.result.structuredContent` = 命令输出与退出码。末尾的 `delegate_done` 是收尾标记：`status` 为 `completed` / `aborted` / `failed`，`error` 非空就是 Pi 报的错。如果最后一条 assistant 的 `stopReason` 是 `error`，把 `errorMessage` 原样贴给用户并停，不要继续审核。
-2. 走了 git：跑 `git status --short -- . ':(exclude).pi-*'`、`git diff --stat`、`git diff`；有 `wip: before pi task` 就对照它，没有就只看 Pi 汇报的文件。没走 git：按 Pi 的汇报逐个读改动文件，跑项目测试。
-3. Read 关键文件确认逻辑真的实现（不是注释、占位、假数据）。
-4. 查：功能是否实现、是否删了原逻辑或吞异常、是否有计划外改动、声称的测试是否真跑过。
-5. 协同模式额外查：Pi 是否只改了自己那份、有没有越界、接口/文件有没有冲突；有冲突你先提出来。
+1. Read the workspace's `.pi-events.jsonl`: the assistant's text in `message_end` is the report; `tool_execution_end.result.structuredContent` holds command output and exit codes. The trailing `delegate_done` is the closing marker: `status` is `completed` / `aborted` / `failed`, and a non-empty `error` is an error Pi reported. If the last assistant entry's `stopReason` is `error`, paste `errorMessage` to the user verbatim and stop; do not continue reviewing.
+2. With git: run `git status --short -- . ':(exclude).pi-*'`, `git diff --stat`, `git diff`; compare against `wip: before pi task` if it exists, otherwise look only at the files Pi reported. Without git: read each changed file according to Pi's report and run the project's tests.
+3. Read the key files to confirm the logic is really implemented (not comments, placeholders, or fake data).
+4. Check: whether the feature is implemented, whether original logic was deleted or exceptions swallowed, whether there are changes outside the plan, and whether the claimed tests were really run.
+5. Collaboration mode checks in addition: whether Pi changed only its own share, whether it overstepped, and whether interfaces/files conflict; raise conflicts yourself first.
 
-## 6. 返工 / 收尾
+## 6. Rework / wrap-up
 
-- 核心问题 → 返工单**追加**到 `.pi-start-task.txt`，直接执行第 3 节末尾的 bash：当前工作区有同目录绑定用 `bind`，否则用 `new`；多成员返工先 `cd` 到该成员目录。不要再走第 3 节的提问。
-- 协同模式：返工单只写 Pi 负责的文件；你自己的文件直接改。
-- 每轮修改后，若用户同意建仓库/分支，只提交到本地（绝不 push）。用户不同意则不提交。
-- 小问题（拼写、格式、非核心架构问题）→ 自己改，报告注明「这部分由我修补」。
-- 通过后：用户同意建仓库/分支才提交到 `pi/team`（排除 `.pi-*`，提交信息 `fix: <简述>`，不要 `git add -A`）；没同意就跳过提交，直接汇报。
-- 收尾后，用 `AskUserQuestion` 问「是否开启审查模式？」：是 → 不用删旧绑定，直接调用 `/pi:review` 命令，新建一个干净的 Pi 会话审查；否 → 进第 7 节汇报。
+- Core problems → **append** the rework note to `.pi-start-task.txt`, then run the bash at the end of section 3 directly: use `bind` when the current workspace has a same-directory binding, otherwise use `new`; for multiple members, `cd` into that member's directory first. Do not go through the section 3 questions again.
+- Collaboration mode: the rework note covers only the files Pi owns; change your own files directly.
+- After each round of changes, commit locally only if the user agreed to create a repository/branch (never push). If the user did not agree, do not commit.
+- Small problems (typos, formatting, non-core architecture issues) → fix them yourself and note in the report "this part was patched by me".
+- After it passes: commit to `pi/team` only if the user agreed to create a repository/branch (excluding `.pi-*`, commit message `fix: <brief>`, no `git add -A`); if not, skip the commit and report directly.
+- After wrapping up, use `AskUserQuestion` to ask "Enable review mode?": yes → do not delete the old binding, call the `/pi:review` command directly and create a clean new Pi session for the review; no → go to the section 7 report.
 
-## 7. 汇报
+## 7. Report
 
-- 结论：成功 / 部分完成 / 失败
-- 模式：团队 / 协同；协同模式附文件分工和各自改动
-- Pi 做了什么（按步骤，每步一句）
-- 实际改动（文件 + 增删行数，以 diff 为准）
-- 审核意见（通过 / 问题清单 / 我修补了什么）
-- 风险与未完成项
+- Verdict: success / partially done / failed
+- Mode: team / collaboration; collaboration mode adds the file split and each side's changes
+- What Pi did (step by step, one line each)
+- Actual changes (files + added/removed lines, as the diff shows)
+- Review findings (pass / problem list / what I patched)
+- Risks and unfinished items
 
-## 禁止
+## Forbidden
 
-- 团队模式：替 Pi 写核心代码；协同模式：改 Pi 负责的文件、让 Pi 改你负责的文件
-- 不看代码就转述 Pi 的结论
-- 没有 `BOUND=` 就往下走
-- 同时开两个 headless Pi 写同一会话
-- 计划未批准就开工（说「直接干」除外）
-- 指挥 Pi 的子代理
-- 用户选了分支后还在 main/master 上改动或提交；用户没同意建仓库/分支时 push
+- Team mode: writing core code for Pi; collaboration mode: changing files Pi owns, or having Pi change files you own
+- Relaying Pi's conclusions without reading the code
+- Moving on without `BOUND=`
+- Running two headless Pis writing the same session at once
+- Starting work before the plan is approved (except when the user says "just do it")
+- Directing Pi's subagents
+- After the user chose a branch, still changing or committing on main/master; pushing when the user did not agree to create a repository/branch

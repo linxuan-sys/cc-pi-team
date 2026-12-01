@@ -1,11 +1,11 @@
 ---
 description: Steer the running Pi dispatch
-argument-hint: [纠偏指令]
+argument-hint: [steering instruction]
 ---
 
-把纠偏指令发给正在跑的 Pi。所有提问都用 `AskUserQuestion`。
+Send a steering instruction to the Pi that is currently running. Use `AskUserQuestion` for every question.
 
-## 1. 找运行中的 Pi
+## 1. Find the running Pi
 
 ```bash
 LIST=$(jq -r --arg sid "$CLAUDE_CODE_SESSION_ID" '.[$sid] // empty | if type=="array" then .[] else . end' "${CLAUDE_PLUGIN_ROOT}/pi-bindings.json" 2>/dev/null)
@@ -22,19 +22,19 @@ fi
 [ -n "$WS" ] && echo "RUNNING=$WS" || echo "NOT_RUNNING"
 ```
 
-- `NOT_BOUND` → 回「这个对话没有绑定 Pi 会话」，结束。
-- `NOT_RUNNING` → 回「Pi 当前没在跑，没有可纠偏的任务」，结束。
-- `RUNNING` → 继续第 2 步。
+- `NOT_BOUND` → reply "This conversation has no bound Pi session", and stop.
+- `NOT_RUNNING` → reply "Pi is not running, so there is nothing to steer", and stop.
+- `RUNNING` → continue to step 2.
 
-## 2. 发指令
+## 2. Send the instruction
 
-`$ARGUMENTS` 为空 → 用 `AskUserQuestion` 问「要 Pi 怎么改？」，Other 输入指令；拿到后继续。
+If `$ARGUMENTS` is empty → use `AskUserQuestion` to ask "What should Pi change?", with Other taking the instruction; continue once you have it.
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/pi-ctl.sh" "<工作区>" steer "<指令>"
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/pi-ctl.sh" "<workspace>" steer "<instruction>"
 ```
 
-- 看到 `STEERED` → 回「已把纠偏指令发给 Pi」。
-- `NO_SOCKET` / `SEND_FAILED` / `BAD_MESSAGE` → 原样贴出并停。
+- On `STEERED` → reply "Sent the steering instruction to Pi".
+- On `NO_SOCKET` / `SEND_FAILED` / `BAD_MESSAGE` → paste as-is and stop.
 
-不要重启 Pi，不要重复派单。
+Do not restart Pi, and do not dispatch the task again.

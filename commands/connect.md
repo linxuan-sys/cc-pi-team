@@ -1,30 +1,30 @@
 ---
 description: Connect this conversation to an existing Pi session
-argument-hint: [工作目录]
+argument-hint: [working directory]
 ---
 
-把当前对话接到一条已有 Pi 会话。只写绑定：不启动 Pi、不派单、不切分支。
+Connect the current conversation to an existing Pi session. This only writes the binding: it does not start Pi, does not dispatch a task, and does not switch branches.
 
-**所有提问都用 `AskUserQuestion`**，不要用文字问；拿到答案就在同一个命令里继续。
+**Every question uses `AskUserQuestion`**; never ask in prose. Once you have an answer, continue within the same command.
 
-## 1. 工作区
+## 1. Workspace
 
-如果是由 `/pi:team` 或 `/pi:review` 转入，工作区用调用方已经确定的 `<工作区>`。
+If this was entered from `/pi:team` or `/pi:review`, use the `<workspace>` the caller already decided on.
 
-否则：`$ARGUMENTS` 有 → 直接用（`~` 先展开，必须是绝对路径）。
-没有 → 用 `AskUserQuestion` 问「要连接哪个工作区？」：
+Otherwise: if `$ARGUMENTS` is non-empty → use it directly (expand `~` first; it must be an absolute path).
+If empty → use `AskUserQuestion` to ask "Which workspace do you want to connect?":
 
-- 选项：「当前目录（`<cwd>`）」和「取消」；Other 输入绝对路径。
+- Options: "Current directory (`<cwd>`)" and "Cancel"; Other takes an absolute path.
 
-## 2. 列会话
+## 2. List sessions
 
-把 `<工作区>` 换成上一步的路径，`<编号或空>` 先留空，跑：
+Replace `<workspace>` with the path from the previous step, leave `<number or empty>` empty for now, and run:
 
 ```bash
-DIR="<工作区>"
+DIR="<workspace>"
 DIR="${DIR%/}"
 DIR="$(cd "$DIR" 2>/dev/null && pwd -P || printf '%s' "$DIR")"
-N="<编号或空>"
+N="<number or empty>"
 n=0
 FILE=""
 while IFS=$'\t' read -r ts cwd f; do
@@ -35,7 +35,7 @@ while IFS=$'\t' read -r ts cwd f; do
     continue
   fi
   q=$(tac "$f" 2>/dev/null | jq -r 'select(.type=="message" and .message.role=="user") | [.message.content[]? | select(.type=="text") | .text] | select(length > 0) | join(" ")' 2>/dev/null | head -1 | tr '\n\r\t' '   ' | cut -c1-60)
-  [ -n "$q" ] || q="(无提问)"
+  [ -n "$q" ] || q="(no prompt)"
   rel=${cwd#"$DIR"/}; [ "$rel" = "$cwd" ] && rel=""
   [ -n "$rel" ] && prefix="[$rel/] " || prefix=""
   printf '%d. %s %s · %s%s\n' "$n" "${ts:5:5}" "${ts:11:5}" "$prefix" "$q"
@@ -56,17 +56,17 @@ if [ -n "$N" ]; then
 fi
 ```
 
-- 没有输出 → 说「这个工作区没有 Pi 会话」，结束。
-- 只有 1 条 → 把 `<编号或空>` 换成 `1` 再跑同一条，看到 `BOUND` 才算完成。
-- 2 条以上 → 用 `AskUserQuestion` 问「连接哪条会话？」：
-  - 选项：列出的前 3 条，label 用 `1. 11-22 03:44`，description 用那一行的问题；Other 输入编号。
-  - 拿到编号后，把 `<编号或空>` 换成编号再跑同一条，看到 `BOUND` 才算完成。
+- No output → say "This workspace has no Pi sessions", and stop.
+- Exactly one → replace `<number or empty>` with `1` and run the same command again; it only counts as done on `BOUND`.
+- Two or more → use `AskUserQuestion` to ask "Which session do you want to connect?":
+  - Options: the first 3 listed rows, with label like `1. 11-22 03:44` and description taken from that row's prompt; Other takes a number.
+  - Once you have the number, replace `<number or empty>` with it and run the same command again; it only counts as done on `BOUND`.
 
-## 3. 完成
+## 3. Done
 
-**看到 `BOUND` 才算完成**；绑定是追加：一个 Claude 可绑多条 Pi，一条 Pi 只能归一个 Claude。`OCCUPIED` 说明这条会话已被另一个对话占用，先在那边解绑再回来；`NOT_FOUND` / `BIND_FAILED` 也贴出来并停。
+**Done only on `BOUND`.** Bindings are additive: one Claude can hold several Pi sessions, and one Pi session belongs to exactly one Claude. `OCCUPIED` means another conversation already holds that session, so unbind it there first and come back; also paste `NOT_FOUND` / `BIND_FAILED` as-is and stop.
 
-回三行：
-  - 已连接
-  - `/pi-pane` 看这条会话的历史
-  - `/pi:team` 或 `/pi:review` 直接用它
+Reply with three lines:
+  - Connected
+  - `/pi-pane` shows this session's history
+  - `/pi:team` or `/pi:review` uses it directly

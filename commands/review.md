@@ -2,150 +2,152 @@
 description: Review code with Pi (read-only task), fix and re-review until it passes
 ---
 
-Pi 有自己的全部工具和 MCP；"工作区只读"只写在任务书里。`pi --mode rpc` 会自动执行工具，`--approve` 还会加载项目本地扩展/设置；陌生仓库先告诉用户。
+Pi has all of its own tools and MCP servers; "read-only workspace" is only written into the task brief. `pi --mode rpc` runs tools automatically, and `--approve` additionally loads the project's local extensions and settings; warn the user first on an unfamiliar repository.
 
-**消息发错 / 要重发**：如果用户说这条消息发错了、或者要重新发，并把消息给你，不要重新派单；直接调用 `/pi:steer <消息>`，把这条消息发给正在跑的 Pi。
+**Message sent by mistake / needs resending**: if the user says a message was sent by mistake, or wants it resent, and hands you the message, do not dispatch again; call `/pi:steer <message>` directly and send that message to the running Pi.
 
-## 工作区与范围
+## Workspace and scope
 
-工作区就是当前目录，后续命令都在这里。
+The workspace is the current directory, and every later command runs there.
 
-用 `AskUserQuestion` 问「审查范围是什么？」：
+Use `AskUserQuestion` to ask "What is the review scope?":
 
-- 整个仓库
-- 最新提交（仅 Git 仓库）
-- Other 输入特定文件夹或文件
+- The whole repository
+- The latest commit (Git repositories only)
+- Other, for a specific folder or file
 
-不是 git 仓库就不要给「最新提交」这个选项。
+Do not offer "the latest commit" when this is not a git repository.
 
-**所有提问都用 `AskUserQuestion`**，不要用文字问；拿到答案就在同一轮继续。
+**Every question uses `AskUserQuestion`**, never prose; once you have an answer, continue in the same round.
 
-## 0. 模式
+## 0. Mode
 
-按顺序用 `AskUserQuestion` 问，每次只问一个问题：
+Ask with `AskUserQuestion` in order, one question at a time:
 
-1. **模式**：自动修复 / 只报告。
-2. **精细度**：
-   - 细：找所有隐患和 Bug，指出冗余，可建议优化（只建议）。
-   - 中：只找隐患和 Bug，不建议新功能。
-   - 粗：只找影响使用的严重 bug。
-3. **并行审**：单审 / 并行审（正确性、边界与异常、性能与资源各一条 Pi 会话，在工作区建 `review/review1`、`review/review2`、`review/review3` 三个运行目录，只放 `.pi-*` 运行时文件，约 3 倍 token）。
-4. 如果选了**单审**：问「最大轮数」——弱 1 轮 / 中 3 轮 / 强 5 轮。
-   如果选了**并行审**：问「是否启用疯狂模式？」——
-   - 不启用：三个方向全部通过才算通过；
-   - 启用：三个方向全部通过后，再追加一位全新审核者做全量终审；他不通过就修，修完让同一位复审，直到通过，不要每次失败都换新审核者。
+1. **Mode**: auto-fix / report only.
+2. **Granularity**:
+   - Fine: find every hazard and bug, point out redundancy, may suggest optimizations (suggestions only).
+   - Medium: only find hazards and bugs, do not suggest new features.
+   - Coarse: only find severe bugs that affect usage.
+3. **Parallel review**: single review / parallel review (one Pi session each for correctness, boundaries and exceptions, performance and resources, with three runtime directories `review/review1`, `review/review2`, `review/review3` in the workspace holding only `.pi-*` runtime files, at roughly 3x the tokens).
+4. If **single review** was chosen: ask "Maximum rounds" — weak 1 round / medium 3 rounds / strong 5 rounds.
+   If **parallel review** was chosen: ask "Enable mad mode?" —
+   - Disabled: all three directions must pass for the review to pass;
+   - Enabled: after all three directions pass, bring in one brand-new reviewer for a full final review; fix whatever he rejects, then have the same reviewer re-review, until he passes — do not swap in a new reviewer on every failure.
 
-模式和轮数只记在本次对话里，不写文件。
+Mode and round count are only remembered in this conversation and are not written to any file.
 
-## 1. 准备仓库
+## 1. Prepare the repository
 
-先问用户（`AskUserQuestion`）：
+First ask the user (`AskUserQuestion`):
 
-- **不是 git 仓库** → 「要创建吗？」：创建（pi/team）/ 不创建，直接审。
-  - 创建 → `git init -b pi/team`，把当前目录（排除 `.pi-*`）提交为 `baseline: before pi review`；提交失败就停。
-  - 不创建 → 不走 git；按选定的范围审。
-- **已经是 git 仓库** → 「要新建/切换到 pi/team 分支吗？」：新建/切换 pi/team / 不建，就在当前分支审。
-  - 同意 → 切到 `pi/team`，没有就新建；切不过去就贴错误停。没有 HEAD → 报 `NO_HEAD` 停；有未提交改动 → 提交为 `wip: before pi review`（排除 `.pi-*`），失败就停。
-  - 不同意 → 留在当前分支；没有 HEAD → 报 `NO_HEAD` 停；不提交。
-- 只提交本地，不 push。
+- **Not a git repository** → "Create one?": create (pi/team) / do not create, review directly.
+  - Create → `git init -b pi/team`, commit the current directory (excluding `.pi-*`) as `baseline: before pi review`; stop if the commit fails.
+  - Do not create → skip git; review within the selected scope.
+- **Already a git repository** → "Create/switch to the pi/team branch?": create/switch to pi/team / do not create, review on the current branch.
+  - Yes → switch to `pi/team`, creating it if needed; if the switch fails, paste the error and stop. No HEAD → report `NO_HEAD` and stop; uncommitted changes → commit as `wip: before pi review` (excluding `.pi-*`), and stop if that fails.
+  - No → stay on the current branch; no HEAD → report `NO_HEAD` and stop; do not commit.
+- Commit locally only, never push.
 
-## 2. 任务书
+## 2. Task brief
 
-写入工作区的 `.pi-review-task.txt`（放在这里方便你手动改）：
+Write it to `.pi-review-task.txt` in the workspace (kept here so you can edit it by hand):
+
+Write the brief in the user's language; the template below is in English.
 
 ```
-【角色】我是 Claude，你是独立的代码审查者。你不改代码，只找问题。
-【任务】使用 code-review 技能审查：<选定的范围：整个仓库 / 最新提交（git show HEAD）/ 指定路径>
-【权限】全部工具可用：可以读文件、跑命令、写临时脚本（放 /tmp）。
-但工作区只读：禁止修改、新建、删除项目里的任何文件。
-【要求】
-1. 先确认范围（整个仓库 / git show HEAD / 指定路径），再逐个读相关文件，不要只看 diff 摘要。
-2. 重点检查：逻辑错误、边界条件、异常被吞、资源泄漏、并发竞态、性能问题、安全风险、死代码与无用变量、与项目约定不一致。
-3. 每条问题必须落到具体 文件:行；不确定的标注"待确认"，不要编。
-4. 不要改代码，也不要给整段重写，只给问题与修复建议。
-5. 如果用户同意建仓库/分支，我修复后会提交到本地 `pi/team`（不 push）；没同意就不提交。复审时先用 git status / git log --oneline -3 / git show HEAD 对比仓库。任何情况下你都不能创建分支、不能提交、不能暂存、不能推送（禁止 git add / git commit / git push）。
-6. 审核精细度：<开工前所选的那一段，原样写在这里：细 / 中 / 粗>
-【输出】
-按严重程度排序（阻断 / 重要 / 次要 / 建议），每条：
-- 文件:行 — 问题 — 为什么是问题 — 修复建议
-最后给结论：通过 / 有条件通过 / 不通过。
+[Role] I am Claude, you are an independent code reviewer. You do not change code, you only find problems.
+[Task] Use the code-review skill to review: <selected scope: whole repository / latest commit (git show HEAD) / given path>
+[Permissions] All tools available: you may read files, run commands, and write temporary scripts (under /tmp).
+But the workspace is read-only: modifying, creating, or deleting any file in the project is forbidden.
+[Requirements]
+1. Confirm the scope first (whole repository / git show HEAD / given path), then read the relevant files one by one; do not rely on a diff summary alone.
+2. Focus on: logic errors, boundary conditions, swallowed exceptions, resource leaks, concurrency races, performance problems, security risks, dead code and unused variables, and deviations from project conventions.
+3. Every problem must point to a concrete file:line; mark anything uncertain as "to be confirmed"; do not invent.
+4. Do not change code, and do not give whole-block rewrites; give only the problem and the suggested fix.
+5. If the user agreed to create a repository/branch, I will commit to the local `pi/team` after fixing (no push); if not, nothing is committed. When re-reviewing, compare the repository first with git status / git log --oneline -3 / git show HEAD. Under no circumstances may you create branches, commit, stage, or push (git add / git commit / git push are forbidden).
+6. Review granularity: <the section chosen before starting, written here verbatim: fine / medium / coarse>
+[Output]
+Sorted by severity (blocking / important / minor / suggestion), each entry:
+- file:line — the problem — why it is a problem — suggested fix
+Finally give a verdict: pass / pass with conditions / fail.
 ```
 
-只报告模式：把第 5 条换成「本次只报告，不修复、不提交；不要按修复轮组织输出」。
+Report-only mode: replace item 5 with "This run reports only: no fixing and no committing; do not organize the output by fix rounds."
 
-**任务书存档**：命名 `.pi-review-task-<审核者>-<轮次>.txt`——单审 `review/.pi-review-task-main-1.txt`；并行审 `review/review1/.pi-review-task-review1-1.txt`、`review/review2/.pi-review-task-review2-1.txt`、`review/review3/.pi-review-task-review3-1.txt`。每轮新建一份，**绝不覆盖旧文件**；派单前把它复制成该运行目录的 `.pi-review-task.txt`（dispatch 读这个固定名），旧编号文件保留存档。
+**Archiving task briefs**: name them `.pi-review-task-<reviewer>-<round>.txt` — single review uses `review/.pi-review-task-main-1.txt`; parallel review uses `review/review1/.pi-review-task-review1-1.txt`, `review/review2/.pi-review-task-review2-1.txt`, `review/review3/.pi-review-task-review3-1.txt`. Create a fresh file each round, **never overwrite an older file**; before dispatching, copy it to `.pi-review-task.txt` in that runtime directory (dispatch reads that fixed name) and keep the numbered file as an archive.
 
-## 3. 派单 + 绑定
+## 3. Dispatch + bind
 
-如果是从 `/pi:team` 或 `/pi:connect` 转来的审查：**不用删旧绑定**（一个对话可绑多条），**直接新建一条审查会话**，跳过下面的绑定提问；旧会话留在绑定表里，面板可切回。
+If this review came from `/pi:team` or `/pi:connect`: **do not delete the old binding** (one conversation may hold several), **just create a new review session** and skip the binding questions below; the old session stays in the binding table and the pane can switch back to it.
 
-如果本次选的是**并行审**：跳过下面的绑定提问，直接为每个方向新建会话（`new`），在工作区建 `review/review1`、`review/review2`、`review/review3` 三个运行目录（不必 worktree；任务书里写实际仓库的绝对路径，Pi 只读那里）。
+If **parallel review** was chosen this time: skip the binding questions below and create a new session (`new`) for each direction, with three runtime directories `review/review1`, `review/review2`, `review/review3` in the workspace (worktrees are unnecessary; write the real repository's absolute path into the task brief, and Pi only reads there).
 
-先看这个对话有没有绑定记录：
+First check whether this conversation already has a binding record:
 
 ```bash
 jq -e --arg sid "$CLAUDE_CODE_SESSION_ID" 'has($sid)' "${CLAUDE_PLUGIN_ROOT}/pi-bindings.json" >/dev/null 2>&1 && echo "ALREADY_BOUND"
 ```
 
-- 有 `ALREADY_BOUND` → 用 `AskUserQuestion` 问「这个对话已经有绑定了，怎么处理？」：「当前目录有绑定就继续用」/「直接新建」。
-  - 继续用 → 当前工作区有同目录绑定才传 `bind`；没有就传 `new`。
-  - 新建 → 传 `new`。
-- 没有输出 → 直接继续下面的问题。
+- On `ALREADY_BOUND` → use `AskUserQuestion` to ask "This conversation already has a binding; how should it be handled?": "Keep using the binding for the current directory" / "Create a new one".
+  - Keep using → pass `bind` only when the current workspace has a binding for the same directory; otherwise pass `new`.
+  - Create a new one → pass `new`.
+- No output → go straight on to the question below.
 
-用 `AskUserQuestion` 问「这次是新建 Pi 会话，还是绑定已有会话？」：
+Use `AskUserQuestion` to ask "Should this be a new Pi session, or a binding to an existing one?":
 
-- **新建** → 第二个参数传 `new`。
-- **绑定已有** → 调用 `/pi:connect` 命令；看到 `BOUND` 后回来，第二个参数传 `bind`。
+- **New** → pass `new` as the second argument.
+- **Bind existing** → call the `/pi:connect` command; once you see `BOUND`, come back and pass `bind` as the second argument.
 
-陌生仓库先用 `AskUserQuestion` 确认「允许加载本地扩展吗？」（继续 / 取消），取消就停。
+On an unfamiliar repository, first confirm with `AskUserQuestion` "Allow loading local extensions?" (continue / cancel); cancel means stop.
 
-运行这条命令：新建会话时由 Pi 生成 ID，broker 用 `get_state` 拿到会话文件；用旧会话时直接拿绑定里的 ID 恢复。broker 以 `pi --mode rpc` 常驻，拿到会话文件后写绑定并输出 `BOUND=`。**看到 `BOUND=` 才算成功**；`BAD_TASK_MODE` / `NOT_BOUND` / `NO_SESSION` / `ALREADY_RUNNING` 就贴出来并停。
+Run this command: for a new session Pi generates the ID and the broker gets the session file through `get_state`; for an existing session it resumes from the ID in the binding. The broker stays resident as `pi --mode rpc`, writes the binding once it has the session file, and prints `BOUND=`. **It only counts as success on `BOUND=`**; on `BAD_TASK_MODE` / `NOT_BOUND` / `NO_SESSION` / `ALREADY_RUNNING` paste the output and stop.
 
 ```bash
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/pi-dispatch.sh" "$PWD" "<new|bind>" "review"
 ```
 
-并行审：把 `$PWD` 换成对应的 `review/reviewN`；三个方向各自派单，不要都用主工作区（会 `ALREADY_RUNNING`）。
+Parallel review: replace `$PWD` with the matching `review/reviewN`; dispatch each direction separately — do not use the main workspace for all of them, or they hit `ALREADY_RUNNING`.
 
-## 4. 等 Pi 结束
+## 4. Wait for Pi to finish
 
-Pi 跑着的时候要纠偏用 `/pi:steer <指令>`，要停用 `/pi:abort`；不要重复派单。
+While Pi runs, use `/pi:steer <instruction>` to steer and `/pi:abort` to stop; do not dispatch again.
 
-用 Bash 的 `run_in_background` 跑这一条，收到退出通知再进第 5 步：
+Run this one with Bash `run_in_background`, and only move to step 5 after the exit notification arrives:
 
 ```bash
 while [ ! -f .pi-done ] && kill -0 "$(cat .pi-pid 2>/dev/null)" 2>/dev/null; do sleep 2; done; echo PI_DONE
 ```
 
-并行审：对 `review/review*/` 每个目录各跑一遍，不要只在主工作区等：
+Parallel review: run it once per directory under `review/review*/`, not only in the main workspace:
 
 ```bash
 for d in review/review*/; do (cd "$d" && while [ ! -f .pi-done ] && kill -0 "$(cat .pi-pid 2>/dev/null)" 2>/dev/null; do sleep 2; done); done; echo PI_DONE
 ```
 
-## 5. 复核
+## 5. Verify
 
-1. 读 `.pi-events.jsonl`：`message_end` 里 assistant 的 text = 报告；`tool_execution_end.result.structuredContent` = 命令输出与退出码。末尾的 `delegate_done` 是收尾标记：`status` 为 `completed` / `aborted` / `failed`，`error` 非空就是 Pi 报的错。如果最后一条 assistant 的 `stopReason` 是 `error`，把 `errorMessage` 原样贴给用户并停。
-2. 逐条打开 `文件:行` 复核：属实保留，报错标「已复核：误报」。
-3. 「Pi 报的」和「我复核过的」分开写。
-4. 修改前必须再三确认：这个 bug 是否真的会触发、是否真的有必要改；不要完全照 Pi 的清单改。
+1. Read `.pi-events.jsonl`: the assistant's text in `message_end` is the report; `tool_execution_end.result.structuredContent` holds command output and exit codes. The trailing `delegate_done` is the closing marker: `status` is `completed` / `aborted` / `failed`, and a non-empty `error` is an error Pi reported. If the last assistant entry's `stopReason` is `error`, paste `errorMessage` to the user verbatim and stop.
+2. Open each `file:line` one by one and verify it: keep the ones that hold up, and mark the wrong ones "verified: false positive".
+3. Write "what Pi reported" and "what I verified" separately.
+4. Before changing anything, confirm three times over: will this bug really trigger, and is the change really necessary; do not blindly apply Pi's whole list.
 
-## 6. 循环
+## 6. Loop
 
-- **并行审（未启用疯狂模式）**：在工作区建 `review/`，下面 `review1/`、`review2/`、`review3/` 三个运行目录（只放 `.pi-*` 运行时文件；同一个运行目录只能跑一个 Pi，因为 `.pi-*` 是固定文件名会互相覆盖；不必 worktree；任务书里写实际仓库的绝对路径，Pi 只读那里），各放自己的 `.pi-review-task.txt`，派单传该运行目录，读各自的 `.pi-events.jsonl` 和 `.pi-done`；三个方向全部通过才算通过。某个方向不通过就修，修完回到该方向复审。
-- **并行审 + 疯狂模式**：三个方向全部通过后，再开一位全新审核者做全量终审（审整个仓库）；他不通过就继续修，修完让**同一位**复审，直到他通过。不要首轮失败就换新审核者，避免审核者膨胀。
-- **单审**：最多审到开工前选的轮数（弱 1 / 中 3 / 强 5）；到上限仍未通过就停，如实汇报。
-- **只报告模式**：复核完逐条给用户：是否属实、证据（文件:行）、修复建议；然后停。用户说「改」→ 按下面的自动步骤修复、提交、复审。
-- **自动模式通用步骤**：
-  1. 只有用户同意建仓库/分支才提交到本地 `pi/team`；没同意就不提交。提交信息 `fix: review round <n>`，排除 `.pi-*`，不 push；HEAD 没变不许重跑第 3、4 节。
-  2. 问题清单和修复说明写入下一份 `.pi-review-task-<审核者>-<n+1>.txt`，再复制成 `.pi-review-task.txt`；**不要覆盖旧文件**，旧编号保留存档。
-  3. **立刻**执行第 3 节末尾的 bash：单审/复审在当前目录有同目录绑定用 `bind`，否则用 `new`；**疯狂模式的终审第一次必须用 `new`**（全新审核者），之后同一位复审才用 `bind`。不要再走第 3 节的提问。复核、再修；只有用户同意建分支才再提交。
-  4. 中途不要问用户，不要每轮汇报；只在通过、达到轮数上限、或必须用户拍板时停。
-  5. 结束时一次性汇报：共几轮、每轮修了什么、最终结论、剩余问题。
+- **Parallel review (mad mode disabled)**: create `review/` in the workspace with three runtime directories `review1/`, `review2/`, `review3/` (holding only `.pi-*` runtime files; one runtime directory can run only one Pi, because the `.pi-*` filenames are fixed and would overwrite each other; worktrees are unnecessary; write the real repository's absolute path into the task brief, and Pi only reads there), each with its own `.pi-review-task.txt`; dispatch with that runtime directory, and read its own `.pi-events.jsonl` and `.pi-done`; all three directions must pass for the review to pass. If one direction fails, fix it and send that direction back for re-review.
+- **Parallel review + mad mode**: after all three directions pass, open one brand-new reviewer for a full final review (reviewing the whole repository); fix whatever he rejects, then have **the same** reviewer re-review, until he passes. Do not swap in a new reviewer after the first failure, which would grow the roster of reviewers.
+- **Single review**: at most the number of rounds chosen before starting (weak 1 / medium 3 / strong 5); if it still has not passed at the limit, stop and report honestly.
+- **Report-only mode**: after verifying, go through each item for the user: whether it holds up, the evidence (file:line), and the suggested fix; then stop. If the user says "fix it" → follow the automatic steps below to fix, commit, and re-review.
+- **Common steps for the automatic mode**:
+  1. Commit to the local `pi/team` only when the user agreed to create a repository/branch; otherwise do not commit. Commit message `fix: review round <n>`, excluding `.pi-*`, no push; if HEAD did not change, do not re-run sections 3 and 4.
+  2. Write the problem list and the fix notes into the next `.pi-review-task-<reviewer>-<n+1>.txt`, then copy it to `.pi-review-task.txt`; **do not overwrite older files**, keep the numbered ones as archives.
+  3. **Immediately** run the bash at the end of section 3: for single review and re-review, use `bind` when the current directory has a same-directory binding, otherwise use `new`; **the first mad-mode final review must use `new`** (a brand-new reviewer), and only the later re-reviews with that same reviewer use `bind`. Do not go through the section 3 questions again. Verify, fix again; commit again only if the user agreed to create the branch.
+  4. Ask nothing mid-way and do not report every round; stop only when it passes, when the round limit is reached, or when the user must make the call.
+  5. Report once at the end: how many rounds, what was fixed each round, the final verdict, and remaining problems.
 
-## 7. 汇报
+## 7. Report
 
-- 结论：通过 / 有条件通过 / 不通过
-- 共几轮，每轮修了什么
-- Pi 报的 vs 我复核过的（误报标出来）
-- 剩余问题与风险
+- Verdict: pass / pass with conditions / fail
+- How many rounds, and what was fixed in each
+- What Pi reported vs. what I verified (call out the false positives)
+- Remaining problems and risks

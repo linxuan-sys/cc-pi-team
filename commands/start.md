@@ -1,65 +1,65 @@
 ---
 description: Enable Pi mode and read the Pi plugin manual
-argument-hint: [需求描述]
+argument-hint: [requirement description]
 ---
 
-# 开启 Pi 模式
+# Enabling Pi mode
 
-当用户提到 Pi（“让 Pi 做…”“Pi 帮我…”）或输入 `/pi:start` 时，先按这份说明，再确认模式。**不要自动派单。**
+When the user mentions Pi ("let Pi do...", "Pi, help me with...") or types `/pi:start`, follow this document first, then confirm the mode. **Do not dispatch anything on your own.**
 
-**以用户的语言为主**：用户用中文就用中文，用户用英文就用英文；不要默认中文。
+**Follow the user's language**: if the user writes Chinese, answer in Chinese; if the user writes English, answer in English; do not default to Chinese.
 
-## 这是什么
+## What this is
 
-`cc-pi-team` 是一个 Claude Code 插件，让 Claude 和本机的 Pi 一起干活：
+`cc-pi-team` is a Claude Code plugin that lets Claude and the local Pi work together:
 
-- Claude 负责计划、拆任务、审核、提交；
-- Pi 是一个独立的编码 agent 进程，负责实际写代码；
-- 两边通过 Pi 的无头 RPC 通道通信，插件把 Pi 的会话绑定到当前 Claude 对话。
+- Claude plans, splits tasks, reviews, and commits;
+- Pi is a separate coding agent process that writes the actual code;
+- the two sides talk over Pi's headless RPC channel, and the plugin binds Pi's session to the current Claude conversation.
 
-## 原理
+## How it works
 
-- **Pi 不是 Claude 的子智能体**。它有自己的进程、会话、上下文和模型配置，跑在独立进程里；Claude 关掉也不会带走它。
-- **通信靠 Pi 的 `--mode rpc`**：Pi 原生支持 stdin/stdout 上的 JSON 命令和事件；插件用它发任务书（`prompt`）、收正文和工具调用、中途 `steer`/`abort`，不模拟终端、不截屏。
-- **任务书是唯一的输入**：Claude 把计划写进任务书，Pi 按任务书执行；Pi 的汇报、工具调用和结果会实时写进会话文件。
-- **插件做绑定和展示**：把这个 Pi 会话绑定到当前 Claude 对话；右侧面板读同一份会话文件，所以 Claude 和用户看到的是同一份输出。
-- **可以中途干预**：Pi 跑偏时发 `steer`，要停时发 `abort`；不用重启，也不用重新派单。
-- **会话可恢复**：一轮跑完 Pi 进程退出，但绑定还在；下一轮用 `bind` 恢复同一条会话，上下文不丢。
-- **多开靠多目录**：一个工作区同时只能跑一个 Pi（`.pi-*` 固定文件名会互相覆盖）；一个 Claude 可以绑多个 Pi，面板 `[1] [2]` 切换；要同时跑多个，就给每个 Pi 一个独立运行目录。
+- **Pi is not a Claude subagent**. It has its own process, session, context, and model configuration, and it runs in an independent process; closing Claude does not take it down.
+- **Communication runs over Pi's `--mode rpc`**: Pi natively supports JSON commands and events on stdin/stdout; the plugin uses that to send task briefs (`prompt`), receive the message body and tool calls, and `steer`/`abort` mid-run, without emulating a terminal or taking screenshots.
+- **The task brief is the only input**: Claude writes the plan into the task brief and Pi executes it; Pi's reports, tool calls, and results are written into the session file in real time.
+- **The plugin handles binding and display**: it binds this Pi session to the current Claude conversation; the right-hand pane reads the same session file, so Claude and the user see the same output.
+- **You can intervene mid-run**: send `steer` when Pi drifts, send `abort` when you want it to stop; no restart and no re-dispatch needed.
+- **Sessions are resumable**: after one round the Pi process exits but the binding stays; the next round uses `bind` to resume the same session without losing context.
+- **Parallel runs need separate directories**: one workspace can only run one Pi at a time (the fixed `.pi-*` filenames would overwrite each other); one Claude can bind several Pis and switch with `[1] [2]` in the pane; to run several at once, give each Pi its own runtime directory.
 
-**插件提供**：团队/协同写代码、只读审查、会话绑定与恢复、实时输出面板、中途纠偏、叫停、退出和清理。
+**The plugin provides**: team/collaborative coding, read-only review, session binding and resumption, a live output pane, mid-run steering, abort, exit, and cleanup.
 
-## 注意
+## Caveats
 
-**`/pi:start` 不能单独运行，也不会自己派单。** 它只负责开启 Pi 模式并读这份说明；真正派遣必须配合：
+**`/pi:start` cannot run on its own, and it never dispatches by itself.** It only enables Pi mode and reads this document; actually dispatching requires one of:
 
-- 团队/协同：`/pi:team`
-- 只读审查：`/pi:review`
+- Team/collaboration: `/pi:team`
+- Read-only review: `/pi:review`
 
-## 命令说明
+## Commands
 
-- `/pi:start`：开启 Pi 模式并读这份说明；用户提到 Pi 时先调用它。
-- `/pi:team`：团队/协同模式；Claude 计划与审核，Pi 写代码；默认单写手，多成员需完整计划书。
-- `/pi:review`：只读审查；Pi 报问题，Claude 复核修复；支持单审、并行审、疯狂模式。
-- `/pi:steer <指令>`：给正在跑的 Pi 插话纠偏，不重启；消息发错或重发也走它。
-- `/pi:abort`：只叫停当前 Pi，不删绑定、不停其他会话。
-- `/pi:stop`：退出 Pi 模式：中止并杀掉所有绑定的 Pi 进程，然后问是否解绑。
-- `/pi:connect`：把当前对话接到已有 Pi 会话，只写绑定不启动；一个对话可绑多条。
-- `/pi:clear`：清理当前工作区 `.pi-*` 临时文件；不动绑定、会话历史和 review 存档。
-- `/pi-pane`：打开右侧输出面板，查看当前 Pi 的实时输出和历史。
-- `/pi-unbind`：清空当前对话的所有 Pi 绑定，不停止正在跑的 Pi。
+- `/pi:start`: enable Pi mode and read this document; call it first whenever the user mentions Pi.
+- `/pi:team`: team/collaboration mode; Claude plans and reviews, Pi writes code; a single writer by default, multiple members require a complete plan.
+- `/pi:review`: read-only review; Pi reports problems, Claude verifies and fixes; supports single review, parallel review, and mad mode.
+- `/pi:steer <instruction>`: interject a steering instruction to the running Pi without restarting; also use it when a message was sent by mistake or needs resending.
+- `/pi:abort`: abort only the current Pi, without removing bindings or stopping other sessions.
+- `/pi:stop`: exit Pi mode: abort and kill every bound Pi process, then ask whether to unbind.
+- `/pi:connect`: connect the current conversation to an existing Pi session, writing only the binding without starting anything; one conversation can hold several.
+- `/pi:clear`: clean up the `.pi-*` temporary files in the current workspace; leaves bindings, session history, and review archives alone.
+- `/pi-pane`: open the right-hand output pane to see the current Pi's live output and history.
+- `/pi-unbind`: clear all Pi bindings for the current conversation without stopping the running Pi.
 
-**启用规则**：只要用户提到 Pi（例如“让 Pi 做…”“Pi 帮我…”），先调用 `/pi:start`，再按它进入 Pi 模式；用户只说“子智能体”、或完全没提 Pi 时，不要启用、不要推断、不要自动派单。
+**Activation rule**: whenever the user mentions Pi (for example "let Pi do...", "Pi, help me with..."), call `/pi:start` first, then follow it into Pi mode; when the user only says "subagent", or does not mention Pi at all, do not enable it, do not infer it, and do not dispatch on your own.
 
-## 启用示例
+## Dispatch example
 
-Claude 实际派单用的命令：
+The command Claude actually uses to dispatch:
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/pi-dispatch.sh" "<工作区>" "new" "start"
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/pi-dispatch.sh" "<workspace>" "new" "start"
 ```
 
-最后提示用户：
+Finally, point the user at:
 
-- 团队模式：`/pi:team`
-- 审查模式：`/pi:review`
+- Team mode: `/pi:team`
+- Review mode: `/pi:review`

@@ -2,9 +2,9 @@
 description: Abort the running Pi dispatch
 ---
 
-停掉当前跑着的 Pi。所有提问都用 `AskUserQuestion`。
+Stop the Pi that is currently running. Use `AskUserQuestion` for every question.
 
-## 1. 找运行中的 Pi
+## 1. Find the running Pi
 
 ```bash
 LIST=$(jq -r --arg sid "$CLAUDE_CODE_SESSION_ID" '.[$sid] // empty | if type=="array" then .[] else . end' "${CLAUDE_PLUGIN_ROOT}/pi-bindings.json" 2>/dev/null)
@@ -21,21 +21,21 @@ fi
 [ -n "$WS" ] && echo "RUNNING=$WS" || echo "NOT_RUNNING"
 ```
 
-- `NOT_BOUND` → 回「这个对话没有绑定 Pi 会话」，结束。
-- `NOT_RUNNING` → 回「Pi 本来就没在跑」，结束。
-- `RUNNING` → 继续第 2 步。
+- `NOT_BOUND` → reply "This conversation has no bound Pi session", and stop.
+- `NOT_RUNNING` → reply "Pi was not running anyway", and stop.
+- `RUNNING` → continue to step 2.
 
-## 2. 叫停
+## 2. Abort
 
-用 `AskUserQuestion` 问「要叫停正在跑的 Pi 吗？」：选项「叫停」/「取消」。
+Use `AskUserQuestion` to ask "Abort the running Pi?": options "Abort" / "Cancel".
 
-- **取消** → 结束。
-- **叫停**：
+- **Cancel** → stop.
+- **Abort**:
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/pi-ctl.sh" "<工作区>" abort
-cat "<工作区>/.pi-done" 2>/dev/null
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/pi-ctl.sh" "<workspace>" abort
+cat "<workspace>/.pi-done" 2>/dev/null
 ```
 
-- 看到 `ABORTED` → 回「已叫停，Pi 收尾后退出」；`.pi-done` 出现后状态以它为准。
-- `NO_SOCKET` → 回「Pi 本来就没在跑」。
+- On `ABORTED` → reply "Aborted; Pi will exit after wrapping up"; once `.pi-done` appears, its status is authoritative.
+- On `NO_SOCKET` → reply "Pi was not running anyway".

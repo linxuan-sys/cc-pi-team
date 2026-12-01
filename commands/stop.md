@@ -3,16 +3,16 @@ description: Exit Pi mode: stop the running headless Pi, optionally unbind
 argument-hint:
 ---
 
-退出 Pi 模式：停掉正在跑的 headless Pi，然后问你要不要解绑。所有提问都用 `AskUserQuestion`。
+Exit Pi mode: stop the running headless Pi, then ask whether to unbind. Use `AskUserQuestion` for every question.
 
-## 1. 读绑定并停进程
+## 1. Read the bindings and stop the processes
 
-会停当前工作区 + 该对话绑定的所有 Pi 工作区；先停 `$PWD`，再遍历其余绑定。
+This stops the current workspace plus every Pi workspace bound to this conversation; stop `$PWD` first, then walk the remaining bindings.
 
 ```bash
 FILES=$(jq -r --arg sid "$CLAUDE_CODE_SESSION_ID" '.[$sid] // empty | if type=="array" then .[] else . end' "${CLAUDE_PLUGIN_ROOT}/pi-bindings.json" 2>/dev/null)
 [ -n "$FILES" ] || { echo NOT_BOUND; exit 0; }
-# 派单跑在当前工作区，先停这里
+# Dispatch runs in the current workspace, so stop this one first
 PWD_STOPPED=0
 if [ -S "$PWD/.pi-rpc.sock" ]; then
   bash "${CLAUDE_PLUGIN_ROOT}/scripts/pi-ctl.sh" "$PWD" abort >/dev/null 2>&1 || true
@@ -48,25 +48,25 @@ echo "$FILES" | while IFS= read -r FILE; do
 done
 ```
 
-- 输出 `NOT_BOUND` → 回「本来就没绑定，已退出」，结束。
-- 输出 `STOPPED` / `STILL_RUNNING` / `STALE` / `NO_ID` → 继续第 2 步。
-- `STALE` 说明绑定行还在、会话文件没了：不杀进程，直接问要不要解绑。
+- On `NOT_BOUND` → reply "There was no binding anyway; exited", and stop.
+- On `STOPPED` / `STILL_RUNNING` / `STALE` / `NO_ID` → continue to step 2.
+- `STALE` means the binding row is still there but the session file is gone: do not kill anything, just ask whether to unbind.
 
-## 2. 问是否解绑
+## 2. Ask whether to unbind
 
-用 `AskUserQuestion` 问「要取消这个对话的绑定吗？」：选项「取消绑定」/「不取消，直接退出」。
+Use `AskUserQuestion` to ask "Remove the bindings for this conversation?": options "Unbind" / "Keep them and just exit".
 
-- **取消绑定**：
+- **Unbind**:
 
 ```bash
 jq --arg sid "$CLAUDE_CODE_SESSION_ID" 'del(.[$sid])' "${CLAUDE_PLUGIN_ROOT}/pi-bindings.json" > "${CLAUDE_PLUGIN_ROOT}/pi-bindings.json.tmp" && mv "${CLAUDE_PLUGIN_ROOT}/pi-bindings.json.tmp" "${CLAUDE_PLUGIN_ROOT}/pi-bindings.json"
 ```
 
-- **不取消**：什么都不做。
+- **Keep them**: do nothing.
 
-## 3. 汇报
+## 3. Report
 
-- 已停止（或本来没在跑）
-- 绑定：已取消 / 保留
-- 手动重开：把第 1 步的 `REOPEN=...` 命令原样打印给用户（`cd <cwd> && pi --session <ID>`）
-- 之后 Claude 自己写代码，不再派单
+- Stopped (or it was not running to begin with)
+- Bindings: removed / kept
+- Manual reopen: print each `REOPEN=...` command from step 1 to the user verbatim (`cd <cwd> && pi --session <ID>`)
+- From here on Claude writes the code itself and dispatches nothing further
