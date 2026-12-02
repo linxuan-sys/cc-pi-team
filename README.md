@@ -1,12 +1,36 @@
 # pi
 
-### macOS, Linux and WSL2 are supported. Native Windows is not.
+**A Claude Code plugin that gives Claude a second pair of hands — a long-lived Pi coding session it can plan for, dispatch to, review, and watch live.**
+
+macOS, Linux and WSL2 are supported. Native Windows is not.
 
 ![Pi output pane](docs/pi.png)
 
-A Claude Code plugin that turns Claude into the lead and Pi into the writer: Claude plans, dispatches, reviews and commits; Pi writes the code in a long-lived RPC session; Pi's live output is rendered in a side pane next to your conversation.
+Claude plans, dispatches, reviews and commits. Pi writes the code in a long-lived RPC session. While it works, a side pane next to your conversation shows what Pi is doing — the task it was given, what it says, and every tool call it makes.
 
-It uses Pi's own RPC mode (`pi --mode rpc`) and reads Pi's session files. There is no ACP adapter and no `acpx`.
+It drives Pi's own RPC mode (`pi --mode rpc`) and reads Pi's session files. There is no ACP adapter, no `acpx`, and nothing to wire into your settings.
+
+## Why this one
+
+### One plugin, no integration tax
+
+Most "let another agent write the code" setups make you install glue everywhere: a hook in `settings.json` to inject context, an extension on the other side, an ACP bridge, a terminal emulator to capture, screenshots to read. This plugin has none of that. Install it, reload, done — it spawns Pi's native RPC process, talks JSON over stdin/stdout, and reads Pi's own session log. The only hook it registers is the pane itself (the engine's plugin entry), not a prompt-injection hook. Pi stays a normal Pi: your session files, your context, your model config.
+
+### Projects are the unit of work
+
+A dispatch belongs to a workspace, and the workspace holds the evidence: `.pi-start-task.txt` (the brief Pi is actually told to do — hand-editable), `.pi-events.jsonl` (every event and the final `completed` / `aborted` / `failed`), `.pi-done`, `.pi-pid`. One workspace runs one Pi at a time — the dispatcher refuses with `ALREADY_RUNNING` rather than clobbering a live run. Multi-member jobs get one directory per member (`pi-team/<n>/`), each with its own brief and acceptance commands. Nothing is hidden in the plugin folder; the runtime files are safe to delete and `/pi:clear` does exactly that.
+
+### Sessions are managed and bound, not spawned and forgotten
+
+`pi-bindings.json` is a persistent map: one Claude conversation ↔ a list of Pi session files. A Pi session belongs to exactly one conversation; a conversation may bind several Pi sessions and switch between them in the pane with `[1]` `[2]`. A new dispatch lets Pi mint its own session ID; the next round resumes the same session by `bind`, so context survives across runs. `/pi:connect` binds an existing Pi session without starting anything; `/pi:stop` asks whether to unbind; `/pi-unbind` clears the table. Close Claude and the Pi process keeps living — bindings are the handshake, not the process.
+
+### You can see what Pi is producing
+
+The pane polls the bound session file once a second and renders three kinds of entries: the task brief Claude sent (boxed), Pi's assistant text (Markdown, tables and code fences when cc-skin-pro is present), and each tool call as a one-line title like `⚙ bash: npm test`. Tool output and Pi's thinking are deliberately not shown — the pane answers "what is Pi doing right now", not "dump everything". When several Pi sessions are bound, `[1]`…`[9]` switch between them.
+
+### Intervene without killing the run
+
+`/pi:steer` and `/pi:abort` go over a Unix socket to the broker and map to Pi's own `steer` and `abort` RPC commands. Course-correct a drifting Pi, or stop it, without restarting the process or re-dispatching the task.
 
 ## Commands
 
@@ -19,9 +43,9 @@ It uses Pi's own RPC mode (`pi --mode rpc`) and reads Pi's session files. There 
 | `/pi:abort` | Abort the running Pi |
 | `/pi:stop` | Stop the headless Pi, then ask whether to unbind |
 | `/pi:connect` | Bind this conversation to an existing Pi session (pick a workspace, then a session) |
+| `/pi:clear` | Remove the temporary `.pi-*` runtime files in this workspace |
 | `/pi-pane` | Open the Pi output pane |
 | `/pi-unbind` | Clear every Pi binding |
-| `/pi:clear` | Remove the temporary `.pi-*` runtime files in this workspace |
 
 ## Two modes
 
@@ -138,6 +162,8 @@ Then reload the plugins inside Claude Code:
 ![With cc-skin-pro installed](docs/skin.png)
 
 The pane is registered by the plugin itself and shows three kinds of entries: the task brief Claude sent, Pi's assistant text, and Pi's tool call titles. It does not show tool output or Pi's thinking.
+
+When nothing is bound it doubles as a cheat sheet: a short command list with what each one does.
 
 Tables, code fences and colours come from **cc-skin-pro**: the pane asks the skins plugin for a markdown renderer, and falls back to Claude Code's built-in markdown when skins is absent. Text still renders without it, but tables are not drawn. Install it first, then reload:
 
